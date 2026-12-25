@@ -1,6 +1,6 @@
 // Uygulamayı gerçek Chrome'da baştan sona dener (telefon boyutu, ayrı geçici profil).
 // Gemini yanıtları taklit edilir; gerçek API'ye ve gardıroba dokunmaz.
-// Kullanım: node test/tarayici.mjs <yedek.json> <fotoğraf> <ekran-görüntüsü-klasörü>
+// Kullanım: node test/tarayici.mjs <yedek.json> <fotoğraf> <ekran-görüntüsü-klasörü> [heic]
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -9,9 +9,9 @@ import { join, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
-const [yedek, foto, cikti] = process.argv.slice(2).map((p) => resolve(p));
+const [yedek, foto, cikti, heic] = process.argv.slice(2).map((p) => resolve(p));
 const kok = fileURLToPath(new URL("../", import.meta.url));
-const TUR = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const TUR = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json" };
 const sunucu = createServer(async (q, s) => {
   const yol = new URL(q.url, "http://x").pathname.replace(/^\/kombin\//, "") || "index.html";
   try { const v = await readFile(join(kok, yol)); s.writeHead(200, { "content-type": TUR[extname(yol)] ?? "text/plain" }); s.end(v); } catch { s.writeHead(404); s.end(); }
@@ -94,6 +94,7 @@ try {
 
   // Kapalı sunucu + çevrimdışı
   sunucu.closeAllConnections(); await new Promise((r) => sunucu.close(r)); await cdp("Page.navigate", { url: "about:blank" }); await cdp("Page.navigate", { url: adres + "#gardirop" }); await bekle(`document.querySelectorAll('.kart').length===${beklenen.items.length}`); tamam("sunucu kapalıyken açılıyor");
+  if (heic) { await cdp("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 }); await sekme("ekle"); await dosyaVer("form input[type=file]:not([capture])", heic); await bekle("document.querySelector('.onizleme img')?.naturalWidth>500", "HEIC"); await cek("heic"); tamam("galeriden HEIC, internetsiz"); await sekme("gardirop"); }
   await tema("dark"); await cek("gardirop-koyu"); await sekme("kombin"); await cek("kombin-koyu"); await sekme("ayarlar"); await cek("ayarlar-koyu");
   await boyut(320, 640); for (const s of ["kombin", "gardirop", "ekle", "favoriler", "ayarlar"]) { await sekme(s); assert.ok(await js("return document.documentElement.scrollWidth<=320"), s + " taşıyor"); if (s === "ekle") await cek("dar-ekle"); }
   const kucuk = []; await boyut(390, 844); for (const s of ["kombin", "gardirop", "ekle", "favoriler", "ayarlar"]) { await sekme(s); kucuk.push(...await js("return [...document.querySelectorAll('#ekran button,#ekran select,#ekran summary,#gezinme button')].filter(b=>b.offsetParent&&(b.offsetHeight<47||b.offsetWidth<44)).map(b=>b.textContent+' '+b.offsetWidth+'x'+b.offsetHeight)")); }

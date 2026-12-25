@@ -3,6 +3,7 @@ import { baskinRenkler } from "./renk.js";
 const JPEG_KALITESI = 0.85;
 const EN_BUYUK_KENAR = 1280;
 const RENK_KENARI = 128;
+const HEIC_SURESI_MS = 60_000;
 const BASE64_BLOK = 3 * 8192;
 const BASE64_COZME_BLOK = 4 * 8192;
 
@@ -75,8 +76,8 @@ async function jpegOlustur(tuval) {
 
 // Mesajı doğrudan kullanıcıya gösterilebilen fotoğraf hatası.
 export class GorselHatasi extends Error {
-  constructor(mesaj) {
-    super(mesaj);
+  constructor(mesaj, neden) {
+    super(mesaj, { cause: neden });
     this.name = "GorselHatasi";
   }
 }
@@ -100,7 +101,39 @@ export function bicimBul(baytlar) {
   return "bilinmeyen biçim";
 }
 
-async function gorseliAc(blob) {
+// Chrome HEIC açamaz. Fotoğraf telefonda, ayrı bir işçide çözülür.
+async function heicAc(blob) {
+  const tampon = await blob.arrayBuffer();
+  const isci = new Worker(new URL("./heic-isci.js", import.meta.url));
+  let zamanlayici;
+
+  try {
+    const bitmap = await new Promise((resolve, reject) => {
+      zamanlayici = setTimeout(
+        () => reject(new Error("HEIC çözme zaman aşımı")), HEIC_SURESI_MS
+      );
+      isci.onmessage = ({ data }) =>
+        data.bitmap ? resolve(data.bitmap) : reject(new Error(data.hata));
+      isci.onerror = (olay) => {
+        olay.preventDefault();
+        reject(new Error("HEIC çözücüsü açılamadı"));
+      };
+      isci.postMessage({ tampon, sinir: EN_BUYUK_KENAR }, [tampon]);
+    });
+
+    return {
+      kaynak: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      kapat: () => bitmap.close(),
+    };
+  } finally {
+    clearTimeout(zamanlayici);
+    isci.terminate();
+  }
+}
+
+async function gorseliAc(blob, bicim) {
   // <img>, büyük JPEG'leri tam boyutta belleğe açmadan küçültebilir.
   const url = URL.createObjectURL(blob);
 
@@ -124,6 +157,8 @@ async function gorseliAc(blob) {
   } catch {
     URL.revokeObjectURL(url);
   }
+
+  if (bicim === "HEIC") return heicAc(blob);
 
   const bitmap = await createImageBitmap(blob, {
     imageOrientation: "from-image",
@@ -179,7 +214,7 @@ export async function hazirla(file) {
   const tuvaller = [];
 
   try {
-    gorsel = await gorseliAc(kopya);
+    gorsel = await gorseliAc(kopya, bicim);
 
     const ham = kucult(
       gorsel.kaynak, gorsel.width, gorsel.height, EN_BUYUK_KENAR, true
@@ -215,13 +250,14 @@ export async function hazirla(file) {
     }
 
     return { blob, renkler };
-  } catch {
+  } catch (hata) {
     throw new GorselHatasi(
       bicim === "HEIC"
-        ? "Bu fotoğraf HEIC biçiminde, Chrome bunu açamıyor. " +
-          "Kamera düğmesiyle çek ya da Galeri'den JPEG bir fotoğraf seç."
+        ? `HEIC fotoğraf çevrilemedi (${boyut} MB). ` +
+          "Yeniden dene, olmazsa Kamera düğmesiyle çek."
         : `Fotoğraf açılamadı (${bicim}, ${boyut} MB). ` +
-          "Başka bir fotoğraf seçmeyi dene."
+          "Başka bir fotoğraf seçmeyi dene.",
+      hata
     );
   } finally {
     gorsel?.kapat();
