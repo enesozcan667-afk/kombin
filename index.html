@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Gardırobundan havaya ve ortama uygun kombinler.">
+<meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1213" media="(prefers-color-scheme: dark)">
+<title>Kombin</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" href="./ikon/ikon-192.png">
+<link rel="apple-touch-icon" href="./ikon/ikon-192.png">
+<link rel="stylesheet" href="./stil.css">
+<script type="module" src="./js/app.js"></script>
+</head>
+<body>
+<main id="ekran"></main>
+<nav id="gezinme" aria-label="Ana menü">
+  <button data-sekme="kombin"><span class="g-ikon"></span>Kombin</button>
+  <button data-sekme="gardirop"><span class="g-ikon"></span>Gardırop</button>
+  <button data-sekme="ekle" class="g-ekle" aria-label="Parça ekle"><span class="g-ikon"></span></button>
+  <button data-sekme="favoriler"><span class="g-ikon"></span>Favoriler</button>
+  <button data-sekme="ayarlar"><span class="g-ikon"></span>Ayarlar</button>
+</nav>
+<div id="katman"></div>
+<div id="bildirim" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

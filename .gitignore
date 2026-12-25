@@ -1,0 +1,4 @@
+test/fikstur.json
+*.env
+.env
+*yedek*.json
