@@ -289,6 +289,15 @@ function baslat() {
   void ciz(sekme, veri);
 
   if (window.isSecureContext && "serviceWorker" in navigator) {
+    // İlk kurulumda değil, yalnız çalışan sürüm değişince haber ver.
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        bildir("Uygulamanın yeni sürümü hazır.", {
+          eylem: { etiket: "Yenile", calistir: () => location.reload() }
+        });
+      }, { once: true });
+    }
+
     navigator.serviceWorker.register("./sw.js").catch(() => {
       bildir("Çevrimdışı kullanım hazırlanamadı. Bağlantınızı kontrol edin.", {
         tur: "hata"

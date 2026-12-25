@@ -18,7 +18,7 @@ function boyutlar(genislik, yukseklik, sinir) {
   };
 }
 
-function tuvalOlustur(width, height) {
+function tuvalOlustur(width, height, saydam = false) {
   let tuval;
 
   if (typeof OffscreenCanvas === "function") {
@@ -32,15 +32,18 @@ function tuvalOlustur(width, height) {
   }
 
   const ctx = tuval.getContext("2d", {
-    alpha: false,
+    alpha: saydam,
   });
 
   if (!ctx) {
     throw new Error("Görsel işleme alanı oluşturulamadı.");
   }
 
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, width, height);
+  if (!saydam) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+  }
+
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
@@ -70,101 +73,162 @@ async function jpegOlustur(tuval) {
   });
 }
 
-export async function hazirla(file) {
-  if (!(file instanceof Blob) || file.size === 0) {
-    throw new Error("Görsel dosyası boş veya geçersiz.");
+// Mesajı doğrudan kullanıcıya gösterilebilen fotoğraf hatası.
+export class GorselHatasi extends Error {
+  constructor(mesaj) {
+    super(mesaj);
+    this.name = "GorselHatasi";
+  }
+}
+
+// Dosya adı ve bildirilen tür yanıltıcı olabilir, biçim ilk baytlardan anlaşılır.
+export function bicimBul(baytlar) {
+  const metin = (bas, son) =>
+    String.fromCharCode(...baytlar.subarray(bas, son));
+
+  if (baytlar[0] === 0xff && baytlar[1] === 0xd8) return "JPEG";
+  if (metin(1, 4) === "PNG") return "PNG";
+  if (metin(0, 4) === "RIFF" && metin(8, 12) === "WEBP") return "WebP";
+  if (metin(0, 3) === "GIF") return "GIF";
+
+  if (metin(4, 8) === "ftyp") {
+    const markalar = metin(8, 64);
+    if (/avi[fs]/.test(markalar)) return "AVIF";
+    if (/hei[cxms]|hev[cxms]|mif1|msf1/.test(markalar)) return "HEIC";
   }
 
-  let bitmap;
-  let anaTuval;
-  let renkTuvali;
+  return "bilinmeyen biçim";
+}
+
+async function gorseliAc(blob) {
+  // <img>, büyük JPEG'leri tam boyutta belleğe açmadan küçültebilir.
+  const url = URL.createObjectURL(blob);
 
   try {
-    bitmap = await createImageBitmap(file, {
-      imageOrientation: "from-image",
+    const img = new Image();
+
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = url;
     });
 
-    if (!bitmap.width || !bitmap.height) {
-      throw new Error();
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error();
+
+    return {
+      kaynak: img,
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+      kapat: () => URL.revokeObjectURL(url),
+    };
+  } catch {
+    URL.revokeObjectURL(url);
+  }
+
+  const bitmap = await createImageBitmap(blob, {
+    imageOrientation: "from-image",
+  });
+
+  return {
+    kaynak: bitmap,
+    width: bitmap.width,
+    height: bitmap.height,
+    kapat: () => bitmap.close(),
+  };
+}
+
+function kucult(kaynak, width, height, sinir, saydam) {
+  const boyut = boyutlar(width, height, sinir);
+  const sonuc = tuvalOlustur(boyut.width, boyut.height, saydam);
+  sonuc.ctx.drawImage(kaynak, 0, 0, boyut.width, boyut.height);
+  return { ...sonuc, ...boyut };
+}
+
+export async function hazirla(file) {
+  if (!(file instanceof Blob)) {
+    throw new GorselHatasi("Fotoğraf dosyası alınamadı. Yeniden seçmeyi dene.");
+  }
+
+  let baytlar;
+
+  try {
+    baytlar = new Uint8Array(await file.arrayBuffer());
+  } catch (hata) {
+    throw new GorselHatasi(
+      "Telefon bu fotoğrafı Chrome'a okutmadı " +
+      `(${hata?.name ?? "okuma hatası"}). Fotoğraf yalnız bulutta olabilir: ` +
+      "Galeri'de açıp indir, sonra yeniden seç."
+    );
+  }
+
+  if (!baytlar.length) {
+    throw new GorselHatasi(
+      "Fotoğraf dosyası boş geldi. Galeri'de açıp yeniden seçmeyi dene."
+    );
+  }
+
+  const bicim = bicimBul(baytlar);
+  const boyut = (baytlar.length / 1048576).toLocaleString("tr", {
+    maximumFractionDigits: 1,
+  });
+  // Bellekteki kopya, seçilen dosyaya erişim kesilse de kullanılabilir.
+  const kopya = new Blob([baytlar], { type: file.type });
+  baytlar = null;
+
+  let gorsel;
+  const tuvaller = [];
+
+  try {
+    gorsel = await gorseliAc(kopya);
+
+    const ham = kucult(
+      gorsel.kaynak, gorsel.width, gorsel.height, EN_BUYUK_KENAR, true
+    );
+    tuvaller.push(ham.tuval);
+
+    // Çözülemeyen görsel hata vermeden boş çizilebilir.
+    const deneme = kucult(ham.tuval, ham.width, ham.height, 32, true);
+    tuvaller.push(deneme.tuval);
+
+    const noktalar = deneme.ctx.getImageData(
+      0, 0, deneme.width, deneme.height
+    ).data;
+
+    if (!noktalar.some((deger, i) => i % 4 === 3 && deger > 0)) {
+      throw new Error("Boş çizim");
     }
 
-    const anaBoyut = boyutlar(
-      bitmap.width,
-      bitmap.height,
-      EN_BUYUK_KENAR
+    const ana = kucult(ham.tuval, ham.width, ham.height, EN_BUYUK_KENAR);
+    tuvaller.push(ana.tuval);
+
+    const kucuk = kucult(ana.tuval, ana.width, ana.height, RENK_KENARI);
+    tuvaller.push(kucuk.tuval);
+
+    const renkler = baskinRenkler(
+      kucuk.ctx.getImageData(0, 0, kucuk.width, kucuk.height)
     );
 
-    const ana = tuvalOlustur(anaBoyut.width, anaBoyut.height);
+    const blob = await jpegOlustur(ana.tuval);
 
-    anaTuval = ana.tuval;
-
-    ana.ctx.drawImage(
-      bitmap,
-      0,
-      0,
-      anaBoyut.width,
-      anaBoyut.height
-    );
-
-    bitmap.close();
-    bitmap = null;
-
-    const renkBoyutu = boyutlar(
-      anaBoyut.width,
-      anaBoyut.height,
-      RENK_KENARI
-    );
-
-    const kucuk = tuvalOlustur(
-      renkBoyutu.width,
-      renkBoyutu.height
-    );
-
-    renkTuvali = kucuk.tuval;
-
-    kucuk.ctx.drawImage(
-      anaTuval,
-      0,
-      0,
-      renkBoyutu.width,
-      renkBoyutu.height
-    );
-
-    const goruntu = kucuk.ctx.getImageData(
-      0,
-      0,
-      renkBoyutu.width,
-      renkBoyutu.height
-    );
-
-    const renkler = baskinRenkler({
-      data: goruntu.data,
-      width: goruntu.width,
-      height: goruntu.height,
-    });
-
-    const blob = await jpegOlustur(anaTuval);
-
-    if (!blob || !blob.size || blob.type !== "image/jpeg") {
-      throw new Error();
+    if (!blob?.size || blob.type !== "image/jpeg") {
+      throw new Error("JPEG oluşturulamadı");
     }
 
     return { blob, renkler };
   } catch {
-    throw new Error(
-      "Görsel açılamadı veya hazırlanamadı. Lütfen geçerli bir fotoğraf seçin."
+    throw new GorselHatasi(
+      bicim === "HEIC"
+        ? "Bu fotoğraf HEIC biçiminde, Chrome bunu açamıyor. " +
+          "Kamera düğmesiyle çek ya da Galeri'den JPEG bir fotoğraf seç."
+        : `Fotoğraf açılamadı (${bicim}, ${boyut} MB). ` +
+          "Başka bir fotoğraf seçmeyi dene."
     );
   } finally {
-    bitmap?.close();
+    gorsel?.kapat();
 
-    if (anaTuval) {
-      anaTuval.width = 1;
-      anaTuval.height = 1;
-    }
-
-    if (renkTuvali) {
-      renkTuvali.width = 1;
-      renkTuvali.height = 1;
+    for (const tuval of tuvaller) {
+      tuval.width = 1;
+      tuval.height = 1;
     }
   }
 }

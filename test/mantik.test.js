@@ -32,3 +32,7 @@ test("baskın renk: ortadaki kıyafet, tek renk, boş", () => {
   assert.deepEqual(baskinRenkler(g), r); assert.deepEqual(baskinRenkler(ciz(90, 120, () => [15, 90, 200])), ["#0f5ac8"]);
 });
 test("sw.js sürümü dosyalarla uyumlu (değilse: node surum.mjs)", async () => { assert.ok((await import("../surum.mjs")).guncel); });
+test("fotoğraf biçimi baytlardan bulunur", async () => {
+  const { bicimBul } = await import("../js/resim.js"); const b = (m) => Uint8Array.from(m, (c) => c.charCodeAt(0));
+  for (const [m, ad] of [["\xff\xd8\xff\xe0", "JPEG"], ["\x89PNG\r\n", "PNG"], ["RIFF1234WEBPVP8 ", "WebP"], ["\0\0\0\x18ftypheic\0\0\0\0mif1heic", "HEIC"], ["\0\0\0\x18ftypmif1\0\0\0\0mif1heic", "HEIC"], ["\0\0\0\x1cftypavif\0\0\0\0mif1avif", "AVIF"], ["x", "bilinmeyen biçim"]]) assert.equal(bicimBul(b(m)), ad);
+});

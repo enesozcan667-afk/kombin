@@ -20,7 +20,7 @@ import {
   getAyarlar,
   resimBlob
 } from "./depo.js";
-import { hazirla } from "./resim.js";
+import { hazirla, GorselHatasi } from "./resim.js";
 import { analyzeImage, AIError, MODEL_VARSAYILAN } from "./ai.js";
 import { el, ikon, bildir, resimEl } from "./arayuz.js";
 
@@ -210,9 +210,13 @@ export async function goster(kok, baglam) {
       capture: kamera ? "environment" : null,
       class: "gizli-girdi",
       "aria-label": ad,
+      // Aynı dosya yeniden seçilebilsin. Seçimden sonra temizlenirse bazı
+      // telefonlarda dosyaya erişim okunmadan kapanabilir.
+      onclick: event => {
+        event.currentTarget.value = "";
+      },
       onchange: event => {
         const dosya = event.currentTarget.files?.[0];
-        event.currentTarget.value = "";
 
         if (dosya && !kaydediliyor) {
           fotografSec(dosya);
@@ -861,12 +865,14 @@ export async function goster(kok, baglam) {
       } else {
         renkleriYaz(fotoRenkleri, true);
       }
-    } catch {
+    } catch (hataNesnesi) {
       if (!etkin() || no !== fotoNo) return;
 
       fotoDurumu.replaceChildren(
-        el("p", { class: "uyari" },
-          "Fotoğraf açılamadı. Başka bir fotoğraf seçmeyi dene."
+        el("p", { class: "uyari", role: "alert" },
+          hataNesnesi instanceof GorselHatasi
+            ? hataNesnesi.message
+            : "Fotoğraf açılamadı. Başka bir fotoğraf seçmeyi dene."
         )
       );
 
